@@ -1,0 +1,78 @@
+import socket
+import time
+import concurrent.futures
+from functools import partial
+
+def check_port(host, port, verbose = True):
+    """Check a single TCP port on host (host may be hostname or IP)."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.settimeout(1.0)
+    try:
+        result = sock.connect_ex((host, port))
+
+        if result == 0:
+            if verbose:
+                print("The port", port, "on the host", host, "is open")
+            return (port, True)
+        else:
+            if verbose:
+                print("The port", port, "on the host", host, "is closed")
+            return (port, False)
+    finally:
+        sock.close()
+
+
+def ask_host():
+    while True:
+        host = input("Enter target host: ").strip()
+        if not host:
+            print("Enter a host.")
+            continue
+        try:
+            ip = socket.gethostbyname(host)
+        except socket.gaierror:
+            print("Could not resolve host. Try again.")
+            continue
+        return host, ip
+
+
+def ask_port(prompt, default=None):
+    while True:
+        s = input(prompt).strip()
+        if s == "" and default is not None:
+            return default
+        try:
+            p = int(s)
+        except ValueError:
+            print("Please enter a valid integer port.")
+            continue
+        if not (1 <= p <= 65535):
+            print("Port must be between 1 and 65535.")
+            continue
+        return p
+
+if __name__ == "__main__":
+    host, ip = ask_host()
+    print ("Resolved: ", host, "->", ip)
+
+    start_port = ask_port("Start port (default 1): ", default = 1)
+    end_port = ask_port("End port (default 1024): ", default = 1024)
+    if start_port > end_port:
+        start_port, end_port = end_port, start_port
+
+    targets = range(start_port, end_port + 1)
+
+    max_workers = min(100, (end_port - start_port + 1))
+    
+    
+    start = time.time()
+    try:
+        scan_host = ip
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+            worker = partial(check_port, scan_host, verbose=True)
+            results = list(executor.map(lambda p: check_port(scan_host, p, verbose=True), targets))
+    except KeyboardInterrupt:
+        print("\nScan cancelled by user.")
+    finally:
+        elapsed = time.time() - start
+        print("Scan finished in {:.2f} seconds".format(elapsed))    
